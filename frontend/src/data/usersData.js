@@ -1,0 +1,66 @@
+export const SAMPLE_USERS = {
+  admin: {
+    id: 'ADM-101',
+    name: 'Dr. Farhan Ahmed',
+    email: 'farhan.ahmed@university.edu',
+    department: 'Computer Science & Engineering',
+    role: 'Admin',
+  },
+  participant: {
+    id: 'STU-2026-0418',
+    name: 'Nadia Rahman',
+    email: 'nadia.rahman@student.university.edu',
+    department: 'Software Engineering',
+    role: 'Participant',
+  },
+  volunteer: {
+    id: 'VOL-2026-0192',
+    name: 'Tariq Hasan',
+    email: 'tariq.hasan@student.university.edu',
+    department: 'Electrical & Electronic Engineering',
+    role: 'Volunteer',
+  },
+};
+
+export const VOLUNTEER_ROSTER = [
+  {
+    id: 'VOL-2026-0192',
+    name: 'Tariq Hasan',
+    department: 'EEE',
+    email: 'tariq.hasan@student.university.edu',
+    assignedEventId: 1,
+    assignedRole: 'Stage & AV Coordinator',
+    shiftTime: '08:30 AM - 01:30 PM',
+    shiftStatus: 'Checked In',
+  },
+  {
+    id: 'VOL-2026-0205',
+    name: 'Maliha Chowdhury',
+    department: 'CSE',
+    email: 'maliha.c@student.university.edu',
+    assignedEventId: 2,
+    assignedRole: 'Lab Setup & Attendance',
+    shiftTime: '01:15 PM - 05:45 PM',
+    shiftStatus: 'Scheduled',
+  },
+  {
+    id: 'VOL-2026-0218',
+    name: 'Rafiqul Islam',
+    department: 'BBA',
+    email: 'rafiq.islam@student.university.edu',
+    assignedEventId: 3,
+    assignedRole: 'Registration Desk Lead',
+    shiftTime: '09:00 AM - 03:00 PM',
+    shiftStatus: 'Checked In',
+  },
+  {
+    id: 'VOL-2026-0231',
+    name: 'Sadia Afrin',
+    department: 'Architecture',
+    email: 'sadia.afrin@student.university.edu',
+    assignedEventId: 4,
+    assignedRole: 'Venue & Guest Ushering',
+    shiftTime: '03:30 PM - 09:30 PM',
+    shiftStatus: 'Scheduled',
+  },
+];
