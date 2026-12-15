@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
+import { useNotification } from '../context/NotificationContext';
 import './AuthPages.css';
 
 export default function LoginPage() {
   const { loginUser } = useAppData();
+  const { notifySuccess, notifyError } = useNotification();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
@@ -23,10 +25,7 @@ export default function LoginPage() {
       nextErrors.email = 'Enter a valid university email address.';
     }
     if (!form.password) {
-      nextErrors.password =
-        form.role === 'Volunteer'
-          ? 'Enter your phone passcode or linked student password.'
-          : 'Password is required.';
+      nextErrors.password = 'Password is required.';
     }
     return nextErrors;
   };
@@ -36,7 +35,11 @@ export default function LoginPage() {
     const validationErrors = validate();
     setErrors(validationErrors);
     setServerError('');
-    if (Object.keys(validationErrors).length > 0) return;
+    if (Object.keys(validationErrors).length > 0) {
+      const firstErr = Object.values(validationErrors)[0];
+      notifyError(firstErr, 'Invalid Login Input');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -45,11 +48,14 @@ export default function LoginPage() {
         password: form.password,
         role: form.role,
       });
+      notifySuccess(`Signed in as ${user.name} (${user.role}).`, 'Welcome Back');
       if (user.role === 'Admin') navigate('/admin');
       else if (user.role === 'Volunteer') navigate('/volunteer');
       else navigate('/participant');
     } catch (err) {
-      setServerError(err.message || 'Login failed. Please check your credentials.');
+      const msg = err.message || 'Login failed. Please check your credentials.';
+      setServerError(msg);
+      notifyError(msg, 'Sign-In Failed');
     } finally {
       setSubmitting(false);
     }
@@ -63,18 +69,9 @@ export default function LoginPage() {
             <span className="auth-kicker">UniEvents Account</span>
             <h1 className="page-title">Sign In</h1>
             <p className="page-subtitle">
-              Authenticate with your university account stored in MySQL.
+              Authenticate with your university email and password.
             </p>
           </div>
-
-          {form.role === 'Volunteer' && (
-            <div className="notice-banner notice-info">
-              <span>
-                Volunteers sign in with their registered email and phone number (or linked
-                participant password if registered with the same email).
-              </span>
-            </div>
-          )}
 
           {serverError && <div className="notice-banner notice-warning">{serverError}</div>}
 
@@ -103,7 +100,7 @@ export default function LoginPage() {
                 id="login-email"
                 type="email"
                 className={`form-control ${errors.email ? 'is-invalid' : ''}`}
-                placeholder="name@university.edu"
+                placeholder="c251010@ugrad.iiuc.ac.bd"
                 value={form.email}
                 onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
               />
@@ -112,18 +109,14 @@ export default function LoginPage() {
 
             <div className="form-group">
               <label className="form-label" htmlFor="login-password">
-                {form.role === 'Volunteer' ? 'Phone / Password' : 'Password'}
+                Password
               </label>
               <div className="password-input-wrap">
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   className={`form-control ${errors.password ? 'is-invalid' : ''}`}
-                  placeholder={
-                    form.role === 'Volunteer'
-                      ? 'Registered phone or student password'
-                      : 'Enter your password'
-                  }
+                  placeholder="Enter your password"
                   value={form.password}
                   onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                 />

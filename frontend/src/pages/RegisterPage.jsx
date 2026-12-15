@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
+import { useNotification } from '../context/NotificationContext';
+import { sanitizeSixDigitId, validateIiucIdAndEmail } from '../utils/iiucValidation';
 import './AuthPages.css';
 
 export default function RegisterPage() {
   const { authUser, registerUser, logoutUser } = useAppData();
+  const { notifySuccess, notifyError } = useNotification();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
     name: '',
-    student_id: '',
+    iiuc_id: '',
     email: '',
     department: 'Computer Science & Engineering',
     phone: '',
@@ -23,13 +26,23 @@ export default function RegisterPage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'phone') {
+      const digitsOnly = value.replace(/\D/g, '').slice(0, 11);
+      setForm((prev) => ({ ...prev, phone: digitsOnly }));
+      return;
+    }
+    if (name === 'iiuc_id') {
+      const digitsOnly = sanitizeSixDigitId(value);
+      setForm((prev) => ({ ...prev, iiuc_id: digitsOnly }));
+      return;
+    }
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const validate = () => {
     const nextErrors = {};
     const cleanName = form.name.trim();
-    const cleanEmail = form.email.trim();
+    const cleanPhone = form.phone.trim();
 
     if (!cleanName) {
       nextErrors.name = 'Full name is required.';
@@ -37,33 +50,17 @@ export default function RegisterPage() {
       nextErrors.name = 'Full name must be 100 characters or fewer.';
     }
 
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      nextErrors.email = 'Enter a valid university email.';
-    } else if (cleanEmail.length > 150) {
-      nextErrors.email = 'Email must be 150 characters or fewer.';
+    Object.assign(nextErrors, validateIiucIdAndEmail(form.iiuc_id, form.email));
+
+    if (!/^01\d{9}$/.test(cleanPhone)) {
+      nextErrors.phone = 'Phone number must be exactly 11 digits (starting with 01).';
     }
 
-    if (form.role === 'Participant') {
-      const cleanStudentId = form.student_id.trim();
-      if (!cleanStudentId) {
-        nextErrors.student_id = 'Student ID is required.';
-      } else if (cleanStudentId.length > 50) {
-        nextErrors.student_id = 'Student ID must be 50 characters or fewer.';
-      }
-
-      if (form.password.trim().length < 6) {
-        nextErrors.password = 'Password must be at least 6 non-whitespace characters.';
-      }
-      if (form.confirmPassword !== form.password) {
-        nextErrors.confirmPassword = 'Passwords do not match.';
-      }
-    } else if (form.role === 'Volunteer') {
-      const cleanPhone = form.phone.trim();
-      if (!cleanPhone) {
-        nextErrors.phone = 'Phone number is required for volunteers.';
-      } else if (cleanPhone.length > 20) {
-        nextErrors.phone = 'Phone number must be 20 characters or fewer.';
-      }
+    if (form.password.trim().length < 6) {
+      nextErrors.password = 'Password must be at least 6 non-whitespace characters.';
+    }
+    if (form.confirmPassword !== form.password) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
     }
 
     return nextErrors;
@@ -74,23 +71,32 @@ export default function RegisterPage() {
     const validationErrors = validate();
     setErrors(validationErrors);
     setServerError('');
-    if (Object.keys(validationErrors).length > 0) return;
+    if (Object.keys(validationErrors).length > 0) {
+      const firstErr = Object.values(validationErrors)[0];
+      notifyError(firstErr, 'Invalid Registration Input');
+      return;
+    }
 
     setSubmitting(true);
     try {
       const user = await registerUser({
         role: form.role,
         name: form.name.trim(),
-        email: form.email.trim(),
-        student_id: form.student_id.trim(),
+        iiuc_id: form.iiuc_id.trim(),
+        email: form.email.trim().toLowerCase(),
+        student_id: form.iiuc_id.trim(),
         department: form.department,
         phone: form.phone.trim(),
         password: form.password,
+        confirmPassword: form.confirmPassword,
       });
+      notifySuccess(`Account created for ${user.name} (${user.role}).`, 'Registration Successful');
       if (user.role === 'Volunteer') navigate('/volunteer');
       else navigate('/participant');
     } catch (err) {
-      setServerError(err.message || 'Registration failed.');
+      const msg = err.message || 'Registration failed.';
+      setServerError(msg);
+      notifyError(msg, 'Registration Failed');
     } finally {
       setSubmitting(false);
     }
@@ -173,41 +179,62 @@ export default function RegisterPage() {
                   </div>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label" htmlFor="reg-email">
-                    University Email
-                  </label>
-                  <input
-                    id="reg-email"
-                    name="email"
-                    type="email"
-                    maxLength={150}
-                    className={`form-control ${errors.email ? 'is-invalid' : ''}`}
-                    placeholder="student@university.edu"
-                    value={form.email}
-                    onChange={handleChange}
-                  />
-                  {errors.email && <span className="form-error">{errors.email}</span>}
+                <div className="auth-two-col">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="reg-email">
+                      IIUC Institutional Email
+                    </label>
+                    <input
+                      id="reg-email"
+                      name="email"
+                      type="email"
+                      maxLength={150}
+                      className={`form-control ${errors.email ? 'is-invalid' : ''}`}
+                      placeholder="c251010@ugrad.iiuc.ac.bd"
+                      value={form.email}
+                      onChange={handleChange}
+                    />
+                    {errors.email && <span className="form-error">{errors.email}</span>}
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="reg-phone">
+                      Mobile Number
+                    </label>
+                    <input
+                      id="reg-phone"
+                      name="phone"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={11}
+                      className={`form-control ${errors.phone ? 'is-invalid' : ''}`}
+                      placeholder="11-digit mobile (e.g., 01712345678)"
+                      value={form.phone}
+                      onChange={handleChange}
+                    />
+                    {errors.phone && <span className="form-error">{errors.phone}</span>}
+                  </div>
                 </div>
 
-                {form.role === 'Participant' && (
-                  <div className="auth-two-col">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="reg-uid">
-                        Student ID
-                      </label>
-                      <input
-                        id="reg-uid"
-                        name="student_id"
-                        maxLength={50}
-                        className={`form-control ${errors.student_id ? 'is-invalid' : ''}`}
-                        placeholder="e.g., STU-2026-0418"
-                        value={form.student_id}
-                        onChange={handleChange}
-                      />
-                      {errors.student_id && <span className="form-error">{errors.student_id}</span>}
-                    </div>
+                <div className="auth-two-col">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="reg-uid">
+                      7-Character IIUC ID
+                    </label>
+                    <input
+                      id="reg-uid"
+                      name="iiuc_id"
+                      inputMode="text"
+                      maxLength={7}
+                      className={`form-control ${errors.iiuc_id ? 'is-invalid' : ''}`}
+                      placeholder="e.g., C251010"
+                      value={form.iiuc_id}
+                      onChange={handleChange}
+                    />
+                    {errors.iiuc_id && <span className="form-error">{errors.iiuc_id}</span>}
+                  </div>
 
+                  {form.role === 'Participant' && (
                     <div className="form-group">
                       <label className="form-label" htmlFor="reg-dept">
                         Department
@@ -230,62 +257,44 @@ export default function RegisterPage() {
                         <option value="Data Science">Data Science</option>
                       </select>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {form.role === 'Volunteer' ? (
+                <div className="auth-two-col">
                   <div className="form-group">
-                    <label className="form-label" htmlFor="reg-phone">
-                      Phone Number (Used for volunteer check-in &amp; login)
+                    <label className="form-label" htmlFor="reg-pass">
+                      Create Password
                     </label>
                     <input
-                      id="reg-phone"
-                      name="phone"
-                      maxLength={20}
-                      className={`form-control ${errors.phone ? 'is-invalid' : ''}`}
-                      placeholder="e.g., 01712345678"
-                      value={form.phone}
+                      id="reg-pass"
+                      name="password"
+                      type="password"
+                      className={`form-control ${errors.password ? 'is-invalid' : ''}`}
+                      placeholder="Min 6 characters"
+                      value={form.password}
                       onChange={handleChange}
                     />
-                    {errors.phone && <span className="form-error">{errors.phone}</span>}
+                    {errors.password && <span className="form-error">{errors.password}</span>}
                   </div>
-                ) : (
-                  <div className="auth-two-col">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="reg-pass">
-                        Password
-                      </label>
-                      <input
-                        id="reg-pass"
-                        name="password"
-                        type="password"
-                        className={`form-control ${errors.password ? 'is-invalid' : ''}`}
-                        placeholder="Min 6 characters"
-                        value={form.password}
-                        onChange={handleChange}
-                      />
-                      {errors.password && <span className="form-error">{errors.password}</span>}
-                    </div>
 
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="reg-confirm">
-                        Confirm Password
-                      </label>
-                      <input
-                        id="reg-confirm"
-                        name="confirmPassword"
-                        type="password"
-                        className={`form-control ${errors.confirmPassword ? 'is-invalid' : ''}`}
-                        placeholder="Re-enter password"
-                        value={form.confirmPassword}
-                        onChange={handleChange}
-                      />
-                      {errors.confirmPassword && (
-                        <span className="form-error">{errors.confirmPassword}</span>
-                      )}
-                    </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="reg-confirm">
+                      Confirm Password
+                    </label>
+                    <input
+                      id="reg-confirm"
+                      name="confirmPassword"
+                      type="password"
+                      className={`form-control ${errors.confirmPassword ? 'is-invalid' : ''}`}
+                      placeholder="Re-enter password"
+                      value={form.confirmPassword}
+                      onChange={handleChange}
+                    />
+                    {errors.confirmPassword && (
+                      <span className="form-error">{errors.confirmPassword}</span>
+                    )}
                   </div>
-                )}
+                </div>
 
                 <button
                   type="submit"

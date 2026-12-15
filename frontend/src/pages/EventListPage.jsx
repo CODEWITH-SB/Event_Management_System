@@ -93,7 +93,9 @@ export default function EventListPage() {
             >
               <option value="All">Status: All</option>
               <option value="Upcoming">Status: Upcoming</option>
+              <option value="Ongoing">Status: Ongoing</option>
               <option value="Completed">Status: Completed</option>
+              <option value="Cancelled">Status: Cancelled</option>
             </select>
 
             <select

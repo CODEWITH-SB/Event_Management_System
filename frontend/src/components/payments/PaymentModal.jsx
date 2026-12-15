@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAppData } from '../../context/AppDataContext';
+import { useNotification } from '../../context/NotificationContext';
 import Modal from '../common/Modal';
 
 export default function PaymentModal({ isOpen, registration, onClose, onSuccess }) {
-  const { submitManualPayment, createCardCheckout } = useAppData();
-  const navigate = useNavigate();
+  const { submitManualPayment } = useAppData();
+  const { notifySuccess, notifyError } = useNotification();
 
   const [method, setMethod] = useState('bKash');
   const [senderMobile, setSenderMobile] = useState('');
@@ -19,32 +19,31 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
 
   const fee = Number(registration.registration_fee || 0);
 
+  const handlePhoneChange = (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 11);
+    setSenderMobile(digitsOnly);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (method === 'Card') {
-      setSubmitting(true);
-      try {
-        const session = await createCardCheckout(registration.registration_id);
-        onClose();
-        navigate('/payment-gateway', { state: { session } });
-      } catch (err) {
-        setError(err.message || 'Could not start test card checkout.');
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
     const cleanRef = transactionRef.trim();
+    const failValidation = (msg) => {
+      setError(msg);
+      notifyError(msg, 'Invalid Payment Input');
+    };
+    if (!cleanRef) {
+      failValidation('Transaction ID is required.');
+      return;
+    }
     if (!/^[A-Za-z0-9_/-]{4,60}$/.test(cleanRef)) {
-      setError('Enter a valid Transaction ID / Reference (4–60 alphanumeric characters).');
+      failValidation('Enter a valid Transaction ID / Reference (4–60 alphanumeric characters).');
       return;
     }
 
-    if ((method === 'bKash' || method === 'Nagad') && !/^01[3-9]\d{8}$/.test(senderMobile.trim())) {
-      setError(`Enter a valid 11-digit ${method} mobile number (e.g., 01712345678).`);
+    if ((method === 'bKash' || method === 'Nagad') && !/^01\d{9}$/.test(senderMobile.trim())) {
+      failValidation('Phone number must be exactly 11 digits (starting with 01).');
       return;
     }
 
@@ -52,7 +51,7 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
       method === 'Bank Transfer' &&
       (bankName.trim().length < 2 || accountHolderName.trim().length < 2)
     ) {
-      setError('Enter both Bank Name and Account Holder Name.');
+      failValidation('Enter both Bank Name and Account Holder Name.');
       return;
     }
 
@@ -70,10 +69,13 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
       setBankName('');
       setAccountHolderName('');
       setTransactionRef('');
+      notifySuccess(res.message || 'Payment information submitted for admin verification.', 'Payment Submitted');
       if (onSuccess) onSuccess(res.message);
       onClose();
     } catch (err) {
-      setError(err.message || 'Payment submission failed.');
+      const msg = err.message || 'Payment submission failed.';
+      setError(msg);
+      notifyError(msg, 'Payment Submission Failed');
     } finally {
       setSubmitting(false);
     }
@@ -85,31 +87,44 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
         <div className="card card-body" style={{ backgroundColor: 'var(--color-surface-muted)' }}>
           <strong>{registration.event_name}</strong>
           <div style={{ fontSize: '0.875rem', marginTop: '0.25rem' }}>
-            Registration #REG-{registration.registration_id} • Amount:{' '}
-            <strong>${fee.toFixed(2)}</strong>
+            Registration #REG-{registration.registration_id}
           </div>
         </div>
 
         {error && <div className="notice-banner notice-warning">{error}</div>}
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="pay-method-select">
-            Payment Method
-          </label>
-          <select
-            id="pay-method-select"
-            className="form-control"
-            value={method}
-            onChange={(e) => {
-              setMethod(e.target.value);
-              setError('');
-            }}
-          >
-            <option value="bKash">bKash (Manual Verification)</option>
-            <option value="Nagad">Nagad (Manual Verification)</option>
-            <option value="Bank Transfer">Bank Transfer (Manual Verification)</option>
-            <option value="Card">Card Payment (Test-Mode Gateway)</option>
-          </select>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.7fr', gap: '0.85rem' }}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="pay-method-select">
+              Payment Method
+            </label>
+            <select
+              id="pay-method-select"
+              className="form-control"
+              value={method}
+              onChange={(e) => {
+                setMethod(e.target.value);
+                setError('');
+              }}
+            >
+              <option value="bKash">bKash</option>
+              <option value="Nagad">Nagad</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="pay-amount-readonly">
+              Payment Amount
+            </label>
+            <input
+              id="pay-amount-readonly"
+              className="form-control"
+              value={`$${fee.toFixed(2)}`}
+              readOnly
+              disabled
+            />
+          </div>
         </div>
 
         {(method === 'bKash' || method === 'Nagad') && (
@@ -120,20 +135,24 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
               </label>
               <input
                 id="sender-mobile"
+                type="tel"
+                inputMode="numeric"
+                maxLength={11}
                 className="form-control"
-                placeholder="017XXXXXXXX"
+                placeholder="01712345678"
                 value={senderMobile}
-                onChange={(e) => setSenderMobile(e.target.value)}
+                onChange={handlePhoneChange}
               />
             </div>
 
             <div className="form-group">
               <label className="form-label" htmlFor="txn-ref">
-                {method} Transaction ID
+                Transaction ID
               </label>
               <input
                 id="txn-ref"
                 className="form-control"
+                maxLength={60}
                 placeholder="e.g., BKH8A92K10"
                 value={transactionRef}
                 onChange={(e) => setTransactionRef(e.target.value)}
@@ -179,11 +198,12 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
 
             <div className="form-group">
               <label className="form-label" htmlFor="bank-ref">
-                Transaction Reference
+                Transaction ID / Reference
               </label>
               <input
                 id="bank-ref"
                 className="form-control"
+                maxLength={60}
                 placeholder="e.g., DBBL-2026-88412"
                 value={transactionRef}
                 onChange={(e) => setTransactionRef(e.target.value)}
@@ -198,26 +218,12 @@ export default function PaymentModal({ isOpen, registration, onClose, onSuccess 
           </>
         )}
 
-        {method === 'Card' && (
-          <div className="notice-banner notice-info">
-            <span>
-              <strong>Sandbox Card Gateway:</strong> For security, raw card numbers and CVV are
-              never collected or stored here. Continue to the HMAC-signed test-mode checkout
-              simulator.
-            </span>
-          </div>
-        )}
-
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting
-              ? 'Processing...'
-              : method === 'Card'
-              ? 'Continue to Test Gateway'
-              : 'Submit Payment Reference'}
+            {submitting ? 'Processing...' : 'Submit Payment Information'}
           </button>
         </div>
       </form>

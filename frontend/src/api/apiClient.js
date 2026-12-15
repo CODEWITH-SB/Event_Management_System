@@ -24,14 +24,29 @@ export async function apiRequest(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    const netError = new Error(
+      'Unable to connect to the server. Please check your network connection and ensure the backend is running.'
+    );
+    netError.status = 0;
+    throw netError;
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data.error || `Request failed with status ${response.status}`);
+    const fallback =
+      response.status === 401
+        ? 'Your session is invalid or expired. Please sign in again.'
+        : response.status === 403
+        ? 'You do not have permission to perform this action.'
+        : `Request failed (${response.status}). Please try again.`;
+    const error = new Error(data.error || fallback);
     error.status = response.status;
     throw error;
   }

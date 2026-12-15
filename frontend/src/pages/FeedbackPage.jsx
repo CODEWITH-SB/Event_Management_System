@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
+import { useNotification } from '../context/NotificationContext';
 import EmptyState from '../components/common/EmptyState';
 import './FeedbackPage.css';
 
 export default function FeedbackPage() {
   const { authUser, events, feedbackList, feedbackStats, addFeedback } = useAppData();
+  const { notifySuccess, notifyError } = useNotification();
 
   const [eventId, setEventId] = useState(events[0]?.event_id || '');
   const [rating, setRating] = useState(5);
@@ -30,7 +32,9 @@ export default function FeedbackPage() {
     e.preventDefault();
     const targetEventId = Number(eventId || events[0]?.event_id);
     if (!targetEventId || !comments.trim()) {
-      setStatusMsg({ type: 'warning', text: 'Please select an event and write a comment.' });
+      const msg = 'Please select an event and write a comment.';
+      setStatusMsg({ type: 'warning', text: msg });
+      notifyError(msg, 'Invalid Feedback Input');
       return;
     }
 
@@ -44,15 +48,19 @@ export default function FeedbackPage() {
       });
       setComments('');
       setRating(5);
+      const msg = 'Thank you! Your feedback has been saved.';
       setStatusMsg({
         type: 'success',
-        text: 'Thank you! Your feedback has been saved to MySQL.',
+        text: msg,
       });
+      notifySuccess(msg, 'Feedback Submitted');
     } catch (err) {
+      const msg = err.message || 'Could not submit feedback.';
       setStatusMsg({
         type: 'warning',
-        text: err.message || 'Could not submit feedback.',
+        text: msg,
       });
+      notifyError(msg, 'Feedback Failed');
     } finally {
       setSubmitting(false);
     }

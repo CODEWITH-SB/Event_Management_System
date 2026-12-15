@@ -8,9 +8,11 @@ import volunteersRoutes from './routes/volunteersRoutes.js';
 import tasksRoutes from './routes/tasksRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
 import paymentsRoutes from './routes/paymentsRoutes.js';
+import venuesRoutes from './routes/venuesRoutes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorMiddleware.js';
 import { securityHeaders } from './middleware/securityMiddleware.js';
 import { createRateLimiter } from './middleware/rateLimitMiddleware.js';
+import { syncAutomaticEventStatuses } from './services/eventStatusService.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -55,10 +57,11 @@ app.get('/api/health', async (_req, res) => {
 
 app.get('/api/stats', async (_req, res, next) => {
   try {
+    await syncAutomaticEventStatuses();
     const [[eventCounts]] = await pool.execute(
       `SELECT
         COUNT(*) AS total_events,
-        SUM(CASE WHEN event_start > NOW() THEN 1 ELSE 0 END) AS upcoming_events,
+        SUM(CASE WHEN status = 'Upcoming' THEN 1 ELSE 0 END) AS upcoming_events,
         COALESCE(SUM(max_participants), 0) AS total_capacity
        FROM events`
     );
@@ -106,6 +109,7 @@ app.use('/api/volunteers', volunteersRoutes);
 app.use('/api/tasks', tasksRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/payments', paymentRateLimiter, paymentsRoutes);
+app.use('/api/venues', venuesRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

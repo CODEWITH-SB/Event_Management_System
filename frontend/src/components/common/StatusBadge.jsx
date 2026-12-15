@@ -20,6 +20,9 @@ const VARIANT_MAP = {
   rejected: 'danger',
   failed: 'danger',
   successful: 'success',
+  available: 'success',
+  busy: 'danger',
+  'break (5m gap)': 'warning',
 };
 
 function formatLabel(status) {

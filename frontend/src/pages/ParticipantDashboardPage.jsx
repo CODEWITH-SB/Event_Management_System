@@ -7,9 +7,12 @@ import StatusBadge from '../components/common/StatusBadge';
 import Modal from '../components/common/Modal';
 import PaymentModal from '../components/payments/PaymentModal';
 import EmptyState from '../components/common/EmptyState';
+import ProfileUpdateCard from '../components/common/ProfileUpdateCard';
+import { useNotification } from '../context/NotificationContext';
 import './DashboardPages.css';
 
 export default function ParticipantDashboardPage() {
+  const { notifySuccess, notifyError } = useNotification();
   const {
     authUser,
     events,
@@ -37,13 +40,19 @@ export default function ParticipantDashboardPage() {
     try {
       const fee = Number(confirmEvent.registration_fee || 0);
       const res = await registerForEvent(confirmEvent.event_id);
+      const msg =
+        res.ok && fee > 0
+          ? 'Registration created (Pending). Submit your payment below to confirm your seat.'
+          : res.message;
       setActionMsg({
         type: res.ok ? 'success' : 'warning',
-        text:
-          res.ok && fee > 0
-            ? 'Registration created (Pending). Submit your payment below to confirm your seat.'
-            : res.message,
+        text: msg,
       });
+      if (res.ok) {
+        notifySuccess(msg, 'Event Registration');
+      } else {
+        notifyError(msg, 'Registration Failed');
+      }
       const createdReg = res.registration;
       setConfirmEvent(null);
       if (res.ok && fee > 0 && createdReg) {
@@ -332,6 +341,8 @@ export default function ParticipantDashboardPage() {
                 ))}
               </div>
             </section>
+
+            <ProfileUpdateCard />
           </>
         )}
       </div>

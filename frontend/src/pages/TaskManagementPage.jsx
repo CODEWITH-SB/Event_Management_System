@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
+import { useNotification } from '../context/NotificationContext';
 import Sidebar from '../components/common/Sidebar';
 import StatCard from '../components/common/StatCard';
 import TaskCard from '../components/tasks/TaskCard';
@@ -9,15 +10,26 @@ import EmptyState from '../components/common/EmptyState';
 import './TaskManagementPage.css';
 
 export default function TaskManagementPage() {
-  const { authUser, events, tasks, volunteers, addTask, updateTaskStatus, deleteTask } =
-    useAppData();
+  const {
+    authUser,
+    events,
+    tasks,
+    volunteers,
+    addTask,
+    joinTask,
+    removeTaskAssignment,
+    updateTaskStatus,
+    deleteTask,
+  } = useAppData();
 
   const [statusFilter, setStatusFilter] = useState('All');
   const [eventFilter, setEventFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState({ type: '', text: '' });
 
   const canView = authUser?.role === 'Admin' || authUser?.role === 'Volunteer';
   const isAdmin = authUser?.role === 'Admin';
+  const isVolunteer = authUser?.role === 'Volunteer';
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
@@ -27,6 +39,22 @@ export default function TaskManagementPage() {
       return matchStatus && matchEvent;
     });
   }, [tasks, statusFilter, eventFilter]);
+
+  const { notifySuccess, notifyError } = useNotification();
+  const handleAction = async (fn, successMsg) => {
+    setActionFeedback({ type: '', text: '' });
+    try {
+      await fn();
+      if (successMsg) {
+        setActionFeedback({ type: 'success', text: successMsg });
+        notifySuccess(successMsg, 'Task Updated');
+      }
+    } catch (err) {
+      const msg = err.message || 'Action failed.';
+      setActionFeedback({ type: 'warning', text: msg });
+      notifyError(msg, 'Task Action Failed');
+    }
+  };
 
   return (
     <div className="dashboard-shell">
@@ -67,6 +95,15 @@ export default function TaskManagementPage() {
           </div>
         ) : (
           <>
+            {actionFeedback.text && (
+              <div
+                className={`notice-banner notice-${actionFeedback.type}`}
+                style={{ marginBottom: '1rem' }}
+              >
+                <span>{actionFeedback.text}</span>
+              </div>
+            )}
+
             <div className="stats-grid">
               <StatCard label="Total Tasks" value={tasks.length} helper="Across all events" />
               <StatCard
@@ -136,14 +173,35 @@ export default function TaskManagementPage() {
               />
             ) : (
               <div className="tasks-grid">
-                {filteredTasks.map((task) => (
-                  <TaskCard
-                    key={`${task.task_id}-${task.assignment_id || 'unassigned'}`}
-                    task={task}
-                    onStatusChange={updateTaskStatus}
-                    onDelete={isAdmin ? deleteTask : null}
-                  />
-                ))}
+                {filteredTasks.map((task) => {
+                  const isOwnAssignment = isVolunteer && task.volunteer_id === authUser?.id;
+                  return (
+                    <TaskCard
+                      key={`${task.task_id}-${task.assignment_id || 'unassigned'}`}
+                      task={task}
+                      canJoin={isVolunteer && !task.assignment_id}
+                      canLeave={isAdmin || isOwnAssignment}
+                      onJoin={(taskId) =>
+                        handleAction(() => joinTask(taskId), 'Joined task successfully.')
+                      }
+                      onLeaveAssignment={(assignmentId) =>
+                        handleAction(
+                          () => removeTaskAssignment(assignmentId),
+                          'Task assignment removed.'
+                        )
+                      }
+                      onStatusChange={(assignmentId, nextStatus) =>
+                        handleAction(() => updateTaskStatus(assignmentId, nextStatus))
+                      }
+                      onDelete={
+                        isAdmin
+                          ? (taskId) =>
+                              handleAction(() => deleteTask(taskId), 'Task deleted.')
+                          : null
+                      }
+                    />
+                  );
+                })}
               </div>
             )}
           </>

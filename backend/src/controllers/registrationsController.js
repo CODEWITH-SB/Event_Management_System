@@ -25,13 +25,20 @@ export async function getRegistrations(req, res, next) {
         e.registration_fee,
         att.status AS attendance_status,
         att.check_in_time,
+        tx.payment_method,
+        tx.transaction_reference,
         tx.payment_status,
+        COALESCE(tx.amount, e.registration_fee) AS payment_amount,
         tx.amount AS paid_amount
       FROM registrations r
       INNER JOIN participants p ON r.participant_id = p.participant_id
       INNER JOIN events e ON r.event_id = e.event_id
       LEFT JOIN attendance att ON r.registration_id = att.registration_id
-      LEFT JOIN transactions tx ON r.registration_id = tx.registration_id
+      LEFT JOIN transactions tx ON tx.transaction_id = (
+        SELECT MAX(t2.transaction_id)
+        FROM transactions t2
+        WHERE t2.registration_id = r.registration_id
+      )
     `;
     const params = [];
 
@@ -65,7 +72,7 @@ export async function registerForEvent(req, res, next) {
     await connection.beginTransaction();
 
     const [eventRows] = await connection.execute(
-      'SELECT event_id, event_name, event_start, max_participants, registration_fee FROM events WHERE event_id = ? FOR UPDATE',
+      'SELECT event_id, event_name, event_start, event_end, status, max_participants, registration_fee FROM events WHERE event_id = ? FOR UPDATE',
       [eventId]
     );
     if (!eventRows.length) {
@@ -74,9 +81,9 @@ export async function registerForEvent(req, res, next) {
     }
     const event = eventRows[0];
 
-    if (new Date(event.event_start) <= new Date()) {
+    if (event.status === 'Completed' || event.status === 'Cancelled' || new Date(event.event_end) <= new Date()) {
       await connection.rollback();
-      return res.status(400).json({ error: 'Registration is closed for past/completed events.' });
+      return res.status(400).json({ error: `Registration is closed (${event.status} event).` });
     }
 
     const [existingRows] = await connection.execute(

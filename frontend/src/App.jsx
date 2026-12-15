@@ -11,7 +11,6 @@ import ParticipantDashboardPage from './pages/ParticipantDashboardPage';
 import VolunteerDashboardPage from './pages/VolunteerDashboardPage';
 import TaskManagementPage from './pages/TaskManagementPage';
 import FeedbackPage from './pages/FeedbackPage';
-import PaymentGatewayPage from './pages/PaymentGatewayPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 export default function App() {
@@ -30,7 +29,6 @@ export default function App() {
           <Route path="/volunteer" element={<VolunteerDashboardPage />} />
           <Route path="/tasks" element={<TaskManagementPage />} />
           <Route path="/feedback" element={<FeedbackPage />} />
-          <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

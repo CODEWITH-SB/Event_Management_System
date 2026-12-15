@@ -6,30 +6,46 @@ import StatCard from '../components/common/StatCard';
 import StatusBadge from '../components/common/StatusBadge';
 import Modal from '../components/common/Modal';
 import EventFormModal from '../components/events/EventFormModal';
+import TaskFormModal from '../components/tasks/TaskFormModal';
+import VenueFormModal from '../components/venues/VenueFormModal';
+import AdminAccountManager from '../components/common/AdminAccountManager';
+import ProfileUpdateCard from '../components/common/ProfileUpdateCard';
+import { useNotification } from '../context/NotificationContext';
 import './DashboardPages.css';
 
 export default function AdminDashboardPage() {
   const {
     authUser,
     events,
+    venues,
     registrations,
     payments,
     volunteers,
     volunteerAssignments,
+    tasks,
     feedbackStats,
     addEvent,
     updateEvent,
+    updateEventStatus,
     deleteEvent,
+    addVenue,
+    updateVenue,
+    deleteVenue,
     updateRegistrationStatus,
     recordAttendance,
     assignVolunteerToEvent,
+    addTask,
     verifyPayment,
     rejectPayment,
   } = useAppData();
 
+  const { notifySuccess, notifyError } = useNotification();
   const [activeTab, setActiveTab] = useState('events');
   const [modalOpen, setModalOpen] = useState(false);
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [venueModalOpen, setVenueModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
+  const [editingVenue, setEditingVenue] = useState(null);
   const [paymentFilter, setPaymentFilter] = useState('All');
   const [rejectingTx, setRejectingTx] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
@@ -59,19 +75,52 @@ export default function AdminDashboardPage() {
   const handleSaveEvent = async (formData) => {
     if (editingEvent) {
       await updateEvent(editingEvent.event_id, formData);
-      setActionNotice(`Updated "${formData.event_name}".`);
+      const msg = `Updated "${formData.event_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Event Updated');
     } else {
       await addEvent(formData);
-      setActionNotice(`Created "${formData.event_name}".`);
+      const msg = `Created "${formData.event_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Event Created');
     }
   };
 
   const handleDeleteEvent = async (ev) => {
     try {
       await deleteEvent(ev.event_id);
-      setActionNotice(`Deleted "${ev.event_name}".`);
+      const msg = `Deleted "${ev.event_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Event Deleted');
     } catch (err) {
       setActionNotice(err.message);
+      notifyError(err.message, 'Delete Event Failed');
+    }
+  };
+
+  const handleSaveVenue = async (formData) => {
+    if (editingVenue) {
+      await updateVenue(editingVenue.venue_id, formData);
+      const msg = `Updated venue "${formData.venue_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Venue Updated');
+    } else {
+      await addVenue(formData);
+      const msg = `Added venue "${formData.venue_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Venue Added');
+    }
+  };
+
+  const handleDeleteVenue = async (v) => {
+    try {
+      await deleteVenue(v.venue_id);
+      const msg = `Deleted venue "${v.venue_name}".`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Venue Deleted');
+    } catch (err) {
+      setActionNotice(err.message);
+      notifyError(err.message, 'Delete Venue Failed');
     }
   };
 
@@ -79,37 +128,50 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     const targetEventId = Number(assignEventId || events[0]?.event_id);
     const targetVolunteerId = Number(assignVolunteerId || volunteers[0]?.volunteer_id);
-    if (!targetEventId || !targetVolunteerId) return;
+    if (!targetEventId || !targetVolunteerId) {
+      notifyError('Select both an event and a volunteer.', 'Missing Selection');
+      return;
+    }
     try {
       await assignVolunteerToEvent(targetEventId, targetVolunteerId);
       setActionNotice('Volunteer assigned to event.');
+      notifySuccess('Volunteer assigned to event.', 'Volunteer Assigned');
     } catch (err) {
       setActionNotice(err.message);
+      notifyError(err.message, 'Assignment Failed');
     }
   };
 
   const handleVerifyPayment = async (tx) => {
     try {
       await verifyPayment(tx.transaction_id);
-      setActionNotice(`Payment TXN-${tx.transaction_id} verified & registration confirmed.`);
+      const msg = `Payment TXN-${tx.transaction_id} verified & registration confirmed.`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Payment Verified');
     } catch (err) {
       setActionNotice(err.message);
+      notifyError(err.message, 'Verification Failed');
     }
   };
 
   const handleRejectSubmit = async (e) => {
     e.preventDefault();
     if (!rejectingTx || rejectionReason.trim().length < 3) {
-      setActionNotice('Please provide a rejection reason (at least 3 characters).');
+      const msg = 'Please provide a rejection reason (at least 3 characters).';
+      setActionNotice(msg);
+      notifyError(msg, 'Invalid Rejection Reason');
       return;
     }
     try {
       await rejectPayment(rejectingTx.transaction_id, rejectionReason.trim());
-      setActionNotice(`Payment TXN-${rejectingTx.transaction_id} rejected.`);
+      const msg = `Payment TXN-${rejectingTx.transaction_id} rejected.`;
+      setActionNotice(msg);
+      notifySuccess(msg, 'Payment Rejected');
       setRejectingTx(null);
       setRejectionReason('');
     } catch (err) {
       setActionNotice(err.message);
+      notifyError(err.message, 'Rejection Failed');
     }
   };
 
@@ -191,6 +253,13 @@ export default function AdminDashboardPage() {
               </button>
               <button
                 type="button"
+                className={`tab-btn ${activeTab === 'venues' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('venues')}
+              >
+                Venues ({venues.length})
+              </button>
+              <button
+                type="button"
                 className={`tab-btn ${activeTab === 'payments' ? 'is-active' : ''}`}
                 onClick={() => setActiveTab('payments')}
               >
@@ -209,6 +278,13 @@ export default function AdminDashboardPage() {
                 onClick={() => setActiveTab('volunteers')}
               >
                 Volunteers ({volunteers.length})
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${activeTab === 'accounts' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('accounts')}
+              >
+                Accounts &amp; Profile
               </button>
             </div>
 
@@ -235,7 +311,7 @@ export default function AdminDashboardPage() {
                             </Link>
                           </td>
                           <td>
-                            <div>{ev.date}</div>
+                            <div>{ev.date} ({ev.time})</div>
                             <small className="table-subtext">{ev.venue}</small>
                           </td>
                           <td>
@@ -247,7 +323,30 @@ export default function AdminDashboardPage() {
                             {ev.registeredCount} / {ev.max_participants}
                           </td>
                           <td>
-                            <StatusBadge status={ev.status} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                              <select
+                                aria-label={`Status for ${ev.event_name}`}
+                                className="form-control compact-select"
+                                value={ev.status}
+                                onChange={async (e) => {
+                                  const nextStatus = e.target.value;
+                                  try {
+                                    await updateEventStatus(ev.event_id, nextStatus);
+                                    setActionNotice(`"${ev.event_name}" status set to ${nextStatus}.`);
+                                  } catch (err) {
+                                    setActionNotice(err.message);
+                                  }
+                                }}
+                              >
+                                <option value="Upcoming">Upcoming</option>
+                                <option value="Ongoing">Ongoing</option>
+                                <option value="Completed">Completed</option>
+                                <option value="Cancelled">Cancelled</option>
+                              </select>
+                              <small className="table-subtext">
+                                {ev.status_overridden ? 'Manual override' : 'Auto-managed'}
+                              </small>
+                            </div>
                           </td>
                           <td>
                             <div className="table-actions">
@@ -271,6 +370,94 @@ export default function AdminDashboardPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'venues' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div
+                  className="card card-body"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                  }}
+                >
+                  <div>
+                    <strong>Registered Campus Venues</strong>
+                    <div className="table-subtext">
+                      Events can only use registered venues within their maximum capacity and 5-minute cooldown window.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEditingVenue(null);
+                      setVenueModalOpen(true);
+                    }}
+                  >
+                    + Add Venue
+                  </button>
+                </div>
+
+                <div className="card">
+                  <div className="table-wrapper">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Venue ID</th>
+                          <th>Venue Name</th>
+                          <th>Location</th>
+                          <th>Max Capacity</th>
+                          <th>Assigned Events</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {venues.map((v) => (
+                          <tr key={v.venue_id}>
+                            <td>
+                              <strong>{v.venue_id}</strong>
+                            </td>
+                            <td>
+                              <div>{v.venue_name}</div>
+                              {v.description && (
+                                <small className="table-subtext">{v.description}</small>
+                              )}
+                            </td>
+                            <td>{v.location || '—'}</td>
+                            <td>{v.max_capacity} people</td>
+                            <td>{v.assigned_events_count ?? 0}</td>
+                            <td>
+                              <div className="table-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    setEditingVenue(v);
+                                    setVenueModalOpen(true);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => handleDeleteVenue(v)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
@@ -387,6 +574,9 @@ export default function AdminDashboardPage() {
                         <th>ID</th>
                         <th>Participant</th>
                         <th>Event</th>
+                        <th>Payment Method</th>
+                        <th>Transaction ID</th>
+                        <th>Payment Amount</th>
                         <th>Status</th>
                         <th>Attendance</th>
                         <th>Update</th>
@@ -405,6 +595,14 @@ export default function AdminDashboardPage() {
                             </small>
                           </td>
                           <td>{reg.event_name}</td>
+                          <td>
+                            {reg.payment_method ||
+                              (Number(reg.registration_fee || 0) === 0 ? 'Free' : '—')}
+                          </td>
+                          <td>{reg.transaction_reference || '—'}</td>
+                          <td>
+                            ${Number(reg.payment_amount ?? reg.registration_fee ?? 0).toFixed(2)}
+                          </td>
                           <td>
                             <StatusBadge status={reg.status} />
                           </td>
@@ -445,6 +643,126 @@ export default function AdminDashboardPage() {
 
             {activeTab === 'volunteers' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div className="card card-body" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div>
+                    <strong>Volunteer Availability &amp; Smart Task Schedule</strong>
+                    <div className="table-subtext">
+                      Auto-completed tasks: {tasks.filter((t) => t.status === 'completed').length} • Minimum 5-minute break enforced between tasks
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setTaskModalOpen(true)}
+                  >
+                    + Assign Scheduled Task
+                  </button>
+                </div>
+
+                <div className="card">
+                  <div className="table-wrapper">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Volunteer</th>
+                          <th>Availability</th>
+                          <th>Current Task</th>
+                          <th>Next Task</th>
+                          <th>Completed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {volunteers.map((v) => (
+                          <tr key={v.volunteer_id}>
+                            <td>
+                              <strong>{v.name}</strong>
+                              <div className="table-subtext">{v.email}</div>
+                            </td>
+                            <td>
+                              <StatusBadge status={v.availability_status || 'Available'} />
+                              {v.next_available_at && (
+                                <div className="table-subtext">
+                                  Free at {new Date(v.next_available_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {v.current_task ? (
+                                <>
+                                  <div>{v.current_task.task_name}</div>
+                                  <small className="table-subtext">
+                                    {v.current_task.event_name} • Ends{' '}
+                                    {new Date(v.current_task.end_time).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </small>
+                                </>
+                              ) : (
+                                <span className="table-subtext">None</span>
+                              )}
+                            </td>
+                            <td>
+                              {v.next_task ? (
+                                <>
+                                  <div>{v.next_task.task_name}</div>
+                                  <small className="table-subtext">
+                                    {v.next_task.event_name} •{' '}
+                                    {new Date(v.next_task.start_time).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </small>
+                                </>
+                              ) : (
+                                <span className="table-subtext">None</span>
+                              )}
+                            </td>
+                            <td>{v.completed_tasks_count ?? 0}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="table-wrapper">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>All Volunteer Task Assignments</th>
+                          <th>Event</th>
+                          <th>Volunteer</th>
+                          <th>Start – End Time</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tasks.map((t) => (
+                          <tr key={`${t.task_id}-${t.assignment_id || 'unassigned'}`}>
+                            <td>
+                              <strong>{t.task_name}</strong>
+                            </td>
+                            <td>{t.event_name}</td>
+                            <td>{t.volunteer_name || 'Unassigned'}</td>
+                            <td>
+                              {t.start_time && t.end_time
+                                ? `${new Date(t.start_time).toLocaleString()} → ${new Date(
+                                    t.end_time
+                                  ).toLocaleString()}`
+                                : '—'}
+                            </td>
+                            <td>
+                              <StatusBadge status={t.status || 'pending'} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
                 <form
                   onSubmit={handleAssignVolunteer}
                   className="card card-body"
@@ -497,36 +815,14 @@ export default function AdminDashboardPage() {
                     Assign to Event
                   </button>
                 </form>
-
-                <div className="card">
-                  <div className="table-wrapper">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Volunteer</th>
-                          <th>Email</th>
-                          <th>Phone</th>
-                          <th>Assigned Events</th>
-                          <th>Assigned Tasks</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {volunteers.map((v) => (
-                          <tr key={v.volunteer_id}>
-                            <td>
-                              <strong>{v.name}</strong>
-                            </td>
-                            <td>{v.email}</td>
-                            <td>{v.phone || '—'}</td>
-                            <td>{v.assigned_events_count}</td>
-                            <td>{v.assigned_tasks_count}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
               </div>
+            )}
+
+            {activeTab === 'accounts' && (
+              <>
+                <AdminAccountManager />
+                <ProfileUpdateCard />
+              </>
             )}
           </>
         )}
@@ -535,8 +831,24 @@ export default function AdminDashboardPage() {
       <EventFormModal
         isOpen={modalOpen}
         initialEvent={editingEvent}
+        existingEvents={events}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSaveEvent}
+      />
+
+      <TaskFormModal
+        isOpen={taskModalOpen}
+        events={events}
+        volunteers={volunteers}
+        onClose={() => setTaskModalOpen(false)}
+        onSubmit={addTask}
+      />
+
+      <VenueFormModal
+        isOpen={venueModalOpen}
+        initialVenue={editingVenue}
+        onClose={() => setVenueModalOpen(false)}
+        onSubmit={handleSaveVenue}
       />
 
       <Modal

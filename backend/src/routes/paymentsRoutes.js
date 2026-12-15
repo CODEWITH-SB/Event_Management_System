@@ -1,10 +1,8 @@
 import { Router } from 'express';
 import {
-  createCardCheckoutSession,
   getAdminPayments,
   getMyPayments,
   getPaymentById,
-  handleCardGatewayWebhook,
   rejectPayment,
   submitManualPayment,
   verifyPayment,
@@ -14,13 +12,6 @@ import { authenticateToken, authorizeRoles } from '../middleware/authMiddleware.
 const router = Router();
 
 router.post('/submit', authenticateToken, authorizeRoles('Participant'), submitManualPayment);
-router.post(
-  '/card/checkout',
-  authenticateToken,
-  authorizeRoles('Participant'),
-  createCardCheckoutSession
-);
-router.post('/card/webhook', handleCardGatewayWebhook);
 router.get('/my', authenticateToken, authorizeRoles('Participant'), getMyPayments);
 router.get('/admin', authenticateToken, authorizeRoles('Admin'), getAdminPayments);
 router.get('/:id', authenticateToken, authorizeRoles('Participant', 'Admin'), getPaymentById);

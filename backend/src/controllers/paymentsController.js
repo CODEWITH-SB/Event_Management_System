@@ -3,28 +3,8 @@ import pool from '../config/db.js';
 import { sanitizeText } from '../middleware/securityMiddleware.js';
 
 const MANUAL_METHODS = ['bKash', 'Nagad', 'Bank Transfer'];
-const MOBILE_RE = /^01[3-9]\d{8}$/;
+const MOBILE_RE = /^01\d{9}$/;
 const TXN_REF_RE = /^[A-Za-z0-9_/-]{4,60}$/;
-
-function getGatewaySecret() {
-  return process.env.PAYMENT_GATEWAY_SECRET || process.env.JWT_SECRET || 'dev_gateway_secret';
-}
-
-function signGatewayPayload(sessionId, amount) {
-  return crypto
-    .createHmac('sha256', getGatewaySecret())
-    .update(`${sessionId}:${Number(amount).toFixed(2)}`)
-    .digest('hex');
-}
-
-function verifyGatewaySignature(sessionId, amount, signature) {
-  if (!signature || typeof signature !== 'string') return false;
-  const expected = signGatewayPayload(sessionId, amount);
-  const a = Buffer.from(signature, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
 
 export async function submitManualPayment(req, res, next) {
   const connection = await pool.getConnection();
@@ -41,7 +21,7 @@ export async function submitManualPayment(req, res, next) {
     }
     if (!MANUAL_METHODS.includes(paymentMethod)) {
       return res.status(400).json({
-        error: 'Manual payment method must be bKash, Nagad, or Bank Transfer.',
+        error: 'Payment method must be bKash, Nagad, or Bank Transfer.',
       });
     }
     if (!TXN_REF_RE.test(transactionRef)) {
@@ -54,7 +34,7 @@ export async function submitManualPayment(req, res, next) {
     if (paymentMethod === 'bKash' || paymentMethod === 'Nagad') {
       if (!MOBILE_RE.test(senderMobile)) {
         return res.status(400).json({
-          error: `Valid 11-digit ${paymentMethod} sender mobile number (01XXXXXXXXX) is required.`,
+          error: 'Phone number must be exactly 11 digits (starting with 01).',
         });
       }
     } else if (paymentMethod === 'Bank Transfer') {
@@ -130,7 +110,7 @@ export async function submitManualPayment(req, res, next) {
         registrationId,
         amount,
         paymentMethod,
-        paymentMethod === 'Bank Transfer' ? null : senderMobile,
+        paymentMethod === 'bKash' || paymentMethod === 'Nagad' ? senderMobile : null,
         paymentMethod === 'Bank Transfer' ? bankName : null,
         paymentMethod === 'Bank Transfer' ? accountHolderName : null,
         transactionRef,
@@ -154,156 +134,6 @@ export async function submitManualPayment(req, res, next) {
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ error: 'Duplicate transaction reference.' });
     }
-    return next(err);
-  } finally {
-    connection.release();
-  }
-}
-
-export async function createCardCheckoutSession(req, res, next) {
-  const connection = await pool.getConnection();
-  try {
-    const registrationId = Number(req.body.registration_id);
-    if (!Number.isInteger(registrationId) || registrationId <= 0) {
-      return res.status(400).json({ error: 'Valid registration_id is required.' });
-    }
-
-    await connection.beginTransaction();
-
-    const [regRows] = await connection.execute(
-      `SELECT r.registration_id, r.participant_id, r.status, e.event_name, e.registration_fee
-       FROM registrations r
-       INNER JOIN events e ON r.event_id = e.event_id
-       WHERE r.registration_id = ? FOR UPDATE`,
-      [registrationId]
-    );
-    if (!regRows.length) {
-      await connection.rollback();
-      return res.status(404).json({ error: 'Registration not found.' });
-    }
-    const reg = regRows[0];
-
-    if (reg.participant_id !== req.user.id) {
-      await connection.rollback();
-      return res.status(403).json({ error: 'You can only initiate payment for your own registration.' });
-    }
-    if (reg.status === 'cancelled') {
-      await connection.rollback();
-      return res.status(400).json({ error: 'Cannot pay for a cancelled registration.' });
-    }
-
-    const amount = Number(reg.registration_fee || 0);
-    if (amount <= 0) {
-      await connection.rollback();
-      return res.status(400).json({ error: 'Free events do not require card checkout.' });
-    }
-
-    const [activeTx] = await connection.execute(
-      `SELECT transaction_id, payment_status
-       FROM transactions
-       WHERE registration_id = ? AND payment_status IN ('Pending', 'pending', 'Verified', 'successful')
-       LIMIT 1`,
-      [registrationId]
-    );
-    if (activeTx.length) {
-      await connection.rollback();
-      return res.status(409).json({
-        error: `A ${activeTx[0].payment_status} payment already exists for this registration.`,
-      });
-    }
-
-    const sessionId = `gw_test_${crypto.randomUUID()}`;
-    const idempotencyKey = `card_${registrationId}_${crypto.randomUUID()}`;
-    const signature = signGatewayPayload(sessionId, amount);
-
-    const [insertRes] = await connection.execute(
-      `INSERT INTO transactions (
-        registration_id, amount, payment_method, gateway_session_id,
-        idempotency_key, payment_date, payment_status
-      ) VALUES (?, ?, 'Card', ?, ?, NOW(6), 'Pending')`,
-      [registrationId, amount, sessionId, idempotencyKey]
-    );
-
-    await connection.commit();
-
-    return res.status(201).json({
-      transaction_id: insertRes.insertId,
-      session_id: sessionId,
-      signature,
-      amount,
-      event_name: reg.event_name,
-      mode: 'sandbox_test',
-    });
-  } catch (err) {
-    await connection.rollback();
-    return next(err);
-  } finally {
-    connection.release();
-  }
-}
-
-export async function handleCardGatewayWebhook(req, res, next) {
-  const connection = await pool.getConnection();
-  try {
-    const sessionId = sanitizeText(req.body.session_id || '', 150);
-    const signature = String(req.body.signature || '');
-    const outcome = String(req.body.outcome || '').toLowerCase();
-
-    if (!sessionId || !['verified', 'failed'].includes(outcome)) {
-      return res.status(400).json({ error: 'Valid session_id and outcome (verified|failed) are required.' });
-    }
-
-    await connection.beginTransaction();
-
-    const [rows] = await connection.execute(
-      'SELECT * FROM transactions WHERE gateway_session_id = ? FOR UPDATE',
-      [sessionId]
-    );
-    if (!rows.length) {
-      await connection.rollback();
-      return res.status(404).json({ error: 'Gateway checkout session not found.' });
-    }
-    const tx = rows[0];
-
-    if (!verifyGatewaySignature(sessionId, tx.amount, signature)) {
-      await connection.rollback();
-      return res.status(401).json({ error: 'Invalid payment gateway signature.' });
-    }
-
-    if (tx.payment_status !== 'Pending' && tx.payment_status !== 'pending') {
-      await connection.rollback();
-      return res.status(409).json({ error: `Transaction is already ${tx.payment_status}.` });
-    }
-
-    if (outcome === 'verified') {
-      const gatewayRef = `GW-TEST-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      await connection.execute(
-        `UPDATE transactions
-         SET payment_status = 'Verified', transaction_reference = ?, verified_at = NOW(6), rejection_reason = NULL
-         WHERE transaction_id = ?`,
-        [gatewayRef, tx.transaction_id]
-      );
-      await connection.execute(
-        "UPDATE registrations SET status = 'confirmed' WHERE registration_id = ?",
-        [tx.registration_id]
-      );
-    } else {
-      await connection.execute(
-        `UPDATE transactions
-         SET payment_status = 'Failed', rejection_reason = 'Test gateway card authorization failed.'
-         WHERE transaction_id = ?`,
-        [tx.transaction_id]
-      );
-    }
-
-    await connection.commit();
-    return res.json({
-      message: outcome === 'verified' ? 'Test card payment verified.' : 'Test card payment marked Failed.',
-      transaction_id: tx.transaction_id,
-      payment_status: outcome === 'verified' ? 'Verified' : 'Failed',
-    });
-  } catch (err) {
-    await connection.rollback();
     return next(err);
   } finally {
     connection.release();

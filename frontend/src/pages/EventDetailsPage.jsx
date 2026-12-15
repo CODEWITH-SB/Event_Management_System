@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../api/apiClient';
 import { useAppData } from '../context/AppDataContext';
+import { useNotification } from '../context/NotificationContext';
 import Modal from '../components/common/Modal';
 import PaymentModal from '../components/payments/PaymentModal';
 import StatusBadge from '../components/common/StatusBadge';
@@ -18,6 +19,7 @@ export default function EventDetailsPage() {
     registerForEvent,
     cancelRegistrationForEvent,
   } = useAppData();
+  const { notifySuccess, notifyError, notifyInfo } = useNotification();
 
   const [detailData, setDetailData] = useState({ event: null, tasks: [], feedback: [] });
   const [loading, setLoading] = useState(true);
@@ -90,18 +92,23 @@ export default function EventDetailsPage() {
   const fillPercent = Math.min(100, Math.round((registeredCount / Math.max(1, capacity)) * 100));
   const fee = Number(event.registration_fee || 0);
   const startStr = event.event_start ? new Date(event.event_start).toLocaleString() : `${event.date} ${event.time}`;
+  const endStr = event.event_end ? new Date(event.event_end).toLocaleString() : '—';
+  const isClosed = event.status === 'Completed' || event.status === 'Cancelled';
 
   const handleRegister = async () => {
     setRegistering(true);
     try {
       const result = await registerForEvent(eventId);
+      const msg =
+        result.ok && fee > 0
+          ? 'Registration created (Pending). Please submit your payment to confirm your seat.'
+          : result.message;
       setActionMessage({
         tone: result.ok ? 'success' : 'warning',
-        text:
-          result.ok && fee > 0
-            ? 'Registration created (Pending). Please submit your payment to confirm your seat.'
-            : result.message,
+        text: msg,
       });
+      if (result.ok) notifySuccess(msg, 'Event Registration');
+      else notifyError(msg, 'Registration Failed');
       setConfirmOpen(false);
       if (result.ok && fee > 0) {
         setPaymentModalOpen(true);
@@ -114,12 +121,15 @@ export default function EventDetailsPage() {
   const handleCancel = async () => {
     try {
       await cancelRegistrationForEvent(eventId);
+      const msg = 'Your registration for this event has been cancelled.';
       setActionMessage({
         tone: 'info',
-        text: 'Your registration for this event has been cancelled.',
+        text: msg,
       });
+      notifyInfo(msg, 'Registration Cancelled');
     } catch (err) {
       setActionMessage({ tone: 'warning', text: err.message });
+      notifyError(err.message, 'Cancellation Failed');
     }
   };
 
@@ -223,6 +233,10 @@ export default function EventDetailsPage() {
                   <dd>{startStr}</dd>
                 </div>
                 <div>
+                  <dt>Ends</dt>
+                  <dd>{endStr}</dd>
+                </div>
+                <div>
                   <dt>Venue</dt>
                   <dd>{event.venue}</dd>
                 </div>
@@ -282,7 +296,7 @@ export default function EventDetailsPage() {
                       Submit / Complete Payment (${fee.toFixed(2)})
                     </button>
                   )}
-                  {event.status !== 'Completed' && (
+                  {!isClosed && (
                     <button type="button" className="btn btn-danger" onClick={handleCancel}>
                       Cancel Registration
                     </button>
@@ -296,11 +310,13 @@ export default function EventDetailsPage() {
                   <button
                     type="button"
                     className="btn btn-primary btn-lg"
-                    disabled={event.status === 'Completed' || seatsLeft === 0}
+                    disabled={isClosed || seatsLeft === 0}
                     onClick={() => setConfirmOpen(true)}
                   >
                     {event.status === 'Completed'
                       ? 'Event Completed'
+                      : event.status === 'Cancelled'
+                      ? 'Event Cancelled'
                       : seatsLeft === 0
                       ? 'Event Full'
                       : 'Register for Event'}

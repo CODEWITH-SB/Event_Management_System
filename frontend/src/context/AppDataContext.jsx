@@ -1,15 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiRequest, getStoredToken, setStoredToken } from '../api/apiClient';
+import { useNotification } from './NotificationContext';
 
 const AppDataContext = createContext(null);
 
 function normalizeEvent(ev) {
   const start = ev.event_start ? new Date(ev.event_start) : null;
+  const end = ev.event_end ? new Date(ev.event_end) : null;
   const dateStr = start && !Number.isNaN(start.getTime()) ? start.toISOString().slice(0, 10) : '';
-  const timeStr =
+  const startTimeStr =
     start && !Number.isNaN(start.getTime())
       ? start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       : '';
+  const endTimeStr =
+    end && !Number.isNaN(end.getTime())
+      ? end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
+  const timeStr = endTimeStr ? `${startTimeStr} - ${endTimeStr}` : startTimeStr;
 
   const palette = ['#1e3a8a', '#0d9488', '#4338ca', '#0369a1', '#b45309', '#334155'];
   const bannerColor = palette[(Number(ev.event_id || 1) - 1) % palette.length];
@@ -19,12 +26,15 @@ function normalizeEvent(ev) {
     id: ev.event_id,
     event_id: ev.event_id,
     admin_id: ev.admin_id,
+    venue_id: ev.venue_id,
     title: ev.event_name,
     event_name: ev.event_name,
     event_start: ev.event_start,
+    event_end: ev.event_end,
     date: dateStr,
     time: timeStr,
     venue: ev.venue,
+    venue_max_capacity: ev.venue_max_capacity,
     organizer: ev.admin_name || 'University Admin',
     registration_fee: fee,
     category: fee === 0 ? 'Free Event' : `Fee $${fee.toFixed(2)}`,
@@ -34,6 +44,7 @@ function normalizeEvent(ev) {
     avg_rating: ev.avg_rating !== null && ev.avg_rating !== undefined ? Number(ev.avg_rating) : null,
     feedback_count: Number(ev.feedback_count || 0),
     status: ev.status || 'Upcoming',
+    status_overridden: Boolean(ev.status_overridden),
     featured: true,
     bannerColor,
     shortDescription: `Hosted by ${ev.admin_name || 'University Admin'} at ${ev.venue}. ${
@@ -49,9 +60,11 @@ function normalizeEvent(ev) {
 }
 
 export function AppDataProvider({ children }) {
+  const { notifyError } = useNotification();
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [events, setEvents] = useState([]);
+  const [venues, setVenues] = useState([]);
   const [registrations, setRegistrations] = useState([]);
   const [payments, setPayments] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -66,13 +79,15 @@ export function AppDataProvider({ children }) {
 
   const loadPublicData = useCallback(async () => {
     try {
-      const [healthRes, eventsRes, feedbackRes, statsRes] = await Promise.all([
+      const [healthRes, eventsRes, feedbackRes, statsRes, venuesRes] = await Promise.all([
         apiRequest('/health'),
         apiRequest('/events'),
         apiRequest('/feedback'),
         apiRequest('/stats'),
+        apiRequest('/venues'),
       ]);
       setEvents((eventsRes.events || []).map(normalizeEvent));
+      setVenues(venuesRes.venues || []);
       setFeedbackList(feedbackRes.feedback || []);
       setFeedbackStats({
         overall_average: feedbackRes.overall_average || 0,
@@ -83,7 +98,9 @@ export function AppDataProvider({ children }) {
       setApiError('');
     } catch (err) {
       setBackendConnected(false);
-      setApiError(err.message || 'Unable to connect to backend API.');
+      const msg = err.message || 'Unable to connect to backend API.';
+      setApiError(msg);
+      notifyError(msg, 'Connection Error');
     } finally {
       setDataLoading(false);
     }
@@ -127,8 +144,9 @@ export function AppDataProvider({ children }) {
       }
     } catch (err) {
       setApiError(err.message);
+      notifyError(err.message, 'Data Load Failed');
     }
-  }, []);
+  }, [notifyError]);
 
   const refreshAll = useCallback(
     async (userOverride = authUser) => {
@@ -196,6 +214,41 @@ export function AppDataProvider({ children }) {
     setVolunteerAssignments([]);
   };
 
+  const updateProfile = async (payload) => {
+    const res = await apiRequest('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (res.user) {
+      setAuthUser(res.user);
+    }
+    await refreshAll(res.user || authUser);
+    return res;
+  };
+
+  const fetchAccounts = async () => {
+    const res = await apiRequest('/auth/accounts');
+    return res.accounts || [];
+  };
+
+  const createAccountAsAdmin = async (payload) => {
+    const res = await apiRequest('/auth/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    return res.user;
+  };
+
+  const updateAccountAsAdmin = async (role, id, payload) => {
+    const res = await apiRequest(`/auth/accounts/${encodeURIComponent(role)}/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    await refreshAll();
+    return res.user;
+  };
+
   // --- Event Actions (Admin) ---
   const addEvent = async (eventInput) => {
     const res = await apiRequest('/events', {
@@ -213,6 +266,15 @@ export function AppDataProvider({ children }) {
     });
     await refreshAll();
     return normalizeEvent(res.event);
+  };
+
+  const updateEventStatus = async (eventId, status) => {
+    const res = await apiRequest(`/events/${eventId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    await refreshAll();
+    return res;
   };
 
   const deleteEvent = async (eventId) => {
@@ -280,6 +342,13 @@ export function AppDataProvider({ children }) {
     await refreshAll();
   };
 
+  const unassignVolunteerFromEvent = async (volunteerId, eventId) => {
+    await apiRequest(`/volunteers/${volunteerId}/events/${eventId}`, {
+      method: 'DELETE',
+    });
+    await refreshAll();
+  };
+
   const addTask = async (taskInput) => {
     const res = await apiRequest('/tasks', {
       method: 'POST',
@@ -287,6 +356,20 @@ export function AppDataProvider({ children }) {
     });
     await refreshAll();
     return res.task;
+  };
+
+  const joinTask = async (taskId) => {
+    await apiRequest(`/tasks/${taskId}/join`, {
+      method: 'POST',
+    });
+    await refreshAll();
+  };
+
+  const removeTaskAssignment = async (assignmentId) => {
+    await apiRequest(`/tasks/assignments/${assignmentId}`, {
+      method: 'DELETE',
+    });
+    await refreshAll();
   };
 
   const updateTaskStatus = async (assignmentId, status) => {
@@ -312,15 +395,6 @@ export function AppDataProvider({ children }) {
     return res;
   };
 
-  const createCardCheckout = async (registrationId) => {
-    const res = await apiRequest('/payments/card/checkout', {
-      method: 'POST',
-      body: JSON.stringify({ registration_id: registrationId }),
-    });
-    await refreshAll();
-    return res;
-  };
-
   const verifyPayment = async (transactionId) => {
     const res = await apiRequest(`/payments/${transactionId}/verify`, {
       method: 'PATCH',
@@ -336,6 +410,29 @@ export function AppDataProvider({ children }) {
     });
     await refreshAll();
     return res;
+  };
+
+  const addVenue = async (venueInput) => {
+    const res = await apiRequest('/venues', {
+      method: 'POST',
+      body: JSON.stringify(venueInput),
+    });
+    await refreshAll();
+    return res.venue;
+  };
+
+  const updateVenue = async (venueId, updates) => {
+    const res = await apiRequest(`/venues/${encodeURIComponent(venueId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+    await refreshAll();
+    return res.venue;
+  };
+
+  const deleteVenue = async (venueId) => {
+    await apiRequest(`/venues/${encodeURIComponent(venueId)}`, { method: 'DELETE' });
+    await refreshAll();
   };
 
   // --- Feedback Actions ---
@@ -355,6 +452,7 @@ export function AppDataProvider({ children }) {
       dataLoading,
       apiError,
       events,
+      venues,
       registrations,
       payments,
       tasks,
@@ -368,8 +466,13 @@ export function AppDataProvider({ children }) {
       loginUser,
       registerUser,
       logoutUser,
+      updateProfile,
+      fetchAccounts,
+      createAccountAsAdmin,
+      updateAccountAsAdmin,
       addEvent,
       updateEvent,
+      updateEventStatus,
       deleteEvent,
       getParticipantRegistrationForEvent,
       isParticipantRegistered,
@@ -379,11 +482,16 @@ export function AppDataProvider({ children }) {
       updateRegistrationStatus,
       recordAttendance,
       assignVolunteerToEvent,
+      unassignVolunteerFromEvent,
       addTask,
+      joinTask,
+      removeTaskAssignment,
       updateTaskStatus,
       deleteTask,
+      addVenue,
+      updateVenue,
+      deleteVenue,
       submitManualPayment,
-      createCardCheckout,
       verifyPayment,
       rejectPayment,
       addFeedback,
@@ -394,6 +502,7 @@ export function AppDataProvider({ children }) {
       dataLoading,
       apiError,
       events,
+      venues,
       registrations,
       payments,
       tasks,

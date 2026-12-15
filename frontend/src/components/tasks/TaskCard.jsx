@@ -1,7 +1,15 @@
 import StatusBadge from '../common/StatusBadge';
 import './TaskCard.css';
 
-export default function TaskCard({ task, onStatusChange, onDelete }) {
+export default function TaskCard({
+  task,
+  onStatusChange,
+  onDelete,
+  onJoin,
+  onLeaveAssignment,
+  canJoin = false,
+  canLeave = false,
+}) {
   const formatTime = (val) => {
     if (!val) return 'Unscheduled';
     const d = new Date(val);
@@ -40,8 +48,26 @@ export default function TaskCard({ task, onStatusChange, onDelete }) {
             <option value="in_progress">In Progress</option>
             <option value="completed">Completed</option>
           </select>
+        ) : canJoin && onJoin ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => onJoin(task.task_id)}
+          >
+            Join Task
+          </button>
         ) : (
           <span className="task-id">No volunteer assigned</span>
+        )}
+
+        {task.assignment_id && canLeave && onLeaveAssignment && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onLeaveAssignment(task.assignment_id)}
+          >
+            Leave
+          </button>
         )}
 
         {onDelete && (
